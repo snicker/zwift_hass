@@ -13,6 +13,23 @@ DEFAULT_NAME = "Zwift"
 
 EVENT_ZWIFT_RIDE_ON = "zwift_ride_on"
 
+# The rider's own sign-ups. Returns a reduced shape (eventId/eventName/
+# eventStarts), so each entry is expanded through the detail endpoint below.
+# /api/public/events/upcoming is deliberately not used: it is the global
+# calendar and never reports sign-up state, even for an entered event.
+EVENTS_PERSONAL_PATH = "/api/events/upcoming"
+EVENTS_DETAIL_PATH = "/api/events/{}"
+# Meetups (private events) are served separately and appear in neither feed above.
+EVENTS_MEETUP_PATH = "/api/private_event/feed"
+
+# Each sign-up costs one detail request, so cap the fan-out for riders with a
+# very full calendar.
+MAX_EVENT_DETAILS = 25
+
+# Event listings change on the order of hours, not seconds, so they are polled
+# well apart from live telemetry.
+DEFAULT_EVENTS_INTERVAL = 900
+
 ZWIFT_IGNORED_PROFILE_ATTRIBUTES = [
     "privateAttributes",
     "publicAttributes",

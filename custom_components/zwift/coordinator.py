@@ -7,7 +7,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import _LOGGER, DOMAIN
+from .const import _LOGGER, DEFAULT_EVENTS_INTERVAL, DOMAIN
 
 
 
@@ -108,3 +108,27 @@ class ZwiftPlayerCoordinator(DataUpdateCoordinator):
                 self.update_interval = timedelta(seconds=self._configured_interval)
 
         return player
+
+
+class ZwiftEventsCoordinator(DataUpdateCoordinator):
+    """Coordinator for the authenticated rider's upcoming events.
+
+    Separate from the per-player coordinators because event listings change
+    far more slowly than live ride telemetry.
+    """
+
+    def __init__(self, hass: HomeAssistant, zwift_data):
+        """Initialize the events coordinator."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"{DOMAIN}_events",
+            update_interval=timedelta(seconds=DEFAULT_EVENTS_INTERVAL),
+        )
+        self.zwift_data = zwift_data
+
+    async def _async_update_data(self):
+        """Fetch the rider's upcoming events from Zwift."""
+        if not self.zwift_data.is_connected:
+            await self.zwift_data.connect()
+        return await self.zwift_data.update_events()

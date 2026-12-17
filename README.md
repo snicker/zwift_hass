@@ -33,6 +33,44 @@ Each tracked player is represented as a **device** in Home Assistant, named usin
 * A **Power Zone Color** light entity, which turns on and takes the color of the player's current power zone while they're riding (grey/blue/green/yellow/orange/red/purple)
 * An **Update Interval** number entity (config), letting you change how often that player is polled without editing YAML
 * An **Enable Polling** switch entity (config), letting you pause/resume polling for that player without removing them
+* An **Upcoming Events** calendar entity, on your own device only, listing the Zwift events you have entered
+
+Upcoming Events calendar
+---
+
+Your own device carries an **Upcoming Events** calendar entity holding the Zwift events you have
+signed up for and the meetups you have accepted, so they show up in the Calendar panel and in
+`calendar.get_events` automations — for example, to warm the trainer up before a race.
+
+Three endpoints are involved:
+
+| Endpoint | Carries |
+|----------|---------|
+| `/api/events/upcoming` | your event sign-ups, in a reduced shape |
+| `/api/events/{id}` | the full event, including *your* subgroup |
+| `/api/private_event/feed` | meetups, with your `inviteStatus` |
+
+Each sign-up from the first is expanded through the second, which is personalised: it reports which
+category pen you entered and when that pen starts. `/api/public/events/upcoming` is deliberately not
+used — it is the global calendar and never reports sign-up state, even for an event you have
+entered. Meetups come from the third, and only `ACCEPTED` invitations are listed, since a pending
+invitation is not yet something you have committed to.
+
+Four things worth knowing:
+
+* Your start time is your pen's, not the event's. A Tiny Race starting at 10:00 with you in pen C
+  shows as 10:04, which is when you actually roll out.
+* Entries are titled with your category, as in `Tiny Race (1 of 4) by Zwift Insider (C)`.
+* Most Zwift events are distance-based and report `durationInSeconds: 0` — all four Tiny Races in a
+  live sample do. Those entries are given a nominal one-hour duration, because a calendar entry
+  needs an end time. The start time is always the real one.
+* Meetups are private, so their entries carry the organiser's name as the description rather than a
+  link to an event page, which does not exist for them.
+* Event descriptions are trimmed to 500 characters with the event link appended, since some run to
+  well over a kilobyte of race notes and the entry ends up in a state attribute.
+
+Events are polled every 15 minutes, independently of the per-player telemetry interval, and cost one
+request per sign-up plus two for the feeds.
 
 The following **sensor entities** are created per player:
 

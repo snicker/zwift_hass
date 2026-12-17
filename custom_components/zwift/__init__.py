@@ -13,10 +13,10 @@ from .const import (
     CONF_PLAYERS,
     DOMAIN,
 )
-from .coordinator import ZwiftPlayerCoordinator
+from .coordinator import ZwiftEventsCoordinator, ZwiftPlayerCoordinator
 from .zwift_data import ZwiftData
 
-PLATFORMS = ["image", "light", "number", "sensor", "switch"]
+PLATFORMS = ["calendar", "image", "light", "number", "sensor", "switch"]
 
 DEFAULT_SELF_INTERVAL = 15
 DEFAULT_OTHER_INTERVAL = 60
@@ -92,11 +92,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         await coordinator.async_config_entry_first_refresh()
         coordinators[player_id] = coordinator
 
+    # The event calendar belongs to the authenticated rider, so it is only set up
+    # when that rider is tracked. A failed event fetch must not take the rest of
+    # the integration down, so this refresh is deliberately non-raising.
+    self_player = zwift_data.players.get(self_player_id) if self_player_id else None
+    events_coordinator = None
+    if self_player is not None:
+        events_coordinator = ZwiftEventsCoordinator(hass, zwift_data)
+        await events_coordinator.async_refresh()
+
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = {
         "zwift_data": zwift_data,
         "coordinators": coordinators,
+        "events_coordinator": events_coordinator,
         "self_player_id": self_player_id,
+        "self_player": self_player,
         "structural_options": {
             CONF_PLAYERS: players,
             CONF_INCLUDE_SELF: include_self,

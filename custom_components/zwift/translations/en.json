@@ -54,6 +54,11 @@
         }
     },
     "entity": {
+        "calendar": {
+            "upcoming_events": {
+                "name": "Upcoming events"
+            }
+        },
         "switch": {
             "enable_polling": {
                 "name": "Enable polling"
