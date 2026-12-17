@@ -33,6 +33,30 @@ Each tracked player is represented as a **device** in Home Assistant, named usin
 * A **Power Zone Color** light entity, which turns on and takes the color of the player's current power zone while they're riding (grey/blue/green/yellow/orange/red/purple)
 * An **Update Interval** number entity (config), letting you change how often that player is polled without editing YAML
 * An **Enable Polling** switch entity (config), letting you pause/resume polling for that player without removing them
+* An **Upcoming Events** calendar entity, on your own device only, listing the Zwift events you have entered
+
+Upcoming Events calendar
+---
+
+Your own device carries an **Upcoming Events** calendar entity holding the Zwift events you have
+signed up for, so they show up in the Calendar panel and in `calendar.get_events` automations —
+for example, to warm the trainer up before a race.
+
+Zwift serves event listings from two endpoints, a personal feed (`/api/events/upcoming`) and the
+public one (`/api/public/events/upcoming`), and which of them reports a given rider's entries is
+not consistent. Both are read and merged: an event is yours if the personal feed returns it, or if
+any of its subgroups reports `signedUp`/`registered`. If one feed is unavailable for your account
+the other is still used.
+
+Two things worth knowing:
+
+* Sign-up state lives on the event *subgroups* (the category pens), not the event, so the calendar
+  entry is titled with your category, as in `WTRL Team Time Trial - Zone29 (A)`.
+* Most Zwift events are distance-based and report `durationInSeconds: 0` (163 of 200 in a sample of
+  the live public feed). Those entries are given a nominal one-hour duration, because a calendar
+  entry needs an end time. The start time is always the real one.
+
+Events are polled every 15 minutes, independently of the per-player telemetry interval.
 
 The following **sensor entities** are created per player:
 

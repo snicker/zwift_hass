@@ -8,15 +8,19 @@ from homeassistant.helpers.entity import DeviceInfo
 import custom_components.zwift.zwift_patch  # noqa: F401 — applies protobuf patch
 from zwift import Client as ZwiftClient
 from zwift.error import RequestException
+from zwift.request import Request as ZwiftRequest
 
 from .const import (
     _LOGGER,
     DOMAIN,
     EVENT_ZWIFT_RIDE_ON,
+    EVENTS_PERSONAL_PATH,
+    EVENTS_PUBLIC_PATH,
     POWER_ZONES,
     POWER_ZONE_NEUROMUSCULAR,
     ZWIFT_WORLDS,
 )
+from .events import merge_events
 
 
 class ZwiftPlayerData:
@@ -279,6 +283,34 @@ class ZwiftData:
 
     def _get_self_profile(self):
         return self._client.get_profile().profile
+
+    async def update_events(self):
+        """Fetch the authenticated rider's upcoming events."""
+        if not self._client:
+            return []
+        return await self.hass.async_add_executor_job(self._get_upcoming_events)
+
+    def _get_upcoming_events(self):
+        """Fetch and merge the personal and public upcoming event feeds."""
+        request = ZwiftRequest(self._client.auth_token.get_access_token)
+        return merge_events(
+            self._fetch_events(request, EVENTS_PERSONAL_PATH),
+            self._fetch_events(request, EVENTS_PUBLIC_PATH),
+        )
+
+    @staticmethod
+    def _fetch_events(request, path):
+        """GET one event feed, treating a failure as empty rather than fatal.
+
+        Either feed may be unavailable for a given account, and losing one is
+        not a reason to drop the other.
+        """
+        try:
+            payload = request.json(path)
+        except (RequestException, ValueError) as error:
+            _LOGGER.debug("Zwift event feed %s unavailable: %s", path, error)
+            return []
+        return payload if isinstance(payload, list) else []
 
     async def update_player(self, player_id):
         """Update a single player (connects world internally)."""

@@ -13,6 +13,15 @@ DEFAULT_NAME = "Zwift"
 
 EVENT_ZWIFT_RIDE_ON = "zwift_ride_on"
 
+# Upcoming-event feeds. Zwift exposes a personal feed and a public one; which
+# carries a given rider's entries varies, so both are read and merged.
+EVENTS_PERSONAL_PATH = "/api/events/upcoming"
+EVENTS_PUBLIC_PATH = "/api/public/events/upcoming"
+
+# Event listings change on the order of hours, not seconds, so they are polled
+# well apart from live telemetry.
+DEFAULT_EVENTS_INTERVAL = 900
+
 ZWIFT_IGNORED_PROFILE_ATTRIBUTES = [
     "privateAttributes",
     "publicAttributes",
