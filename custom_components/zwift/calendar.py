@@ -9,6 +9,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .events import (
+    MEETUP_KEY,
     event_duration,
     event_start,
     event_summary,
@@ -39,7 +40,8 @@ def _to_calendar_event(event):
         return None
     description = event.get("shortDescription") or event.get("description") or ""
     event_id = event.get("id")
-    if event_id is not None:
+    # Meetups are private and have no public event page to link to.
+    if event_id is not None and not event.get(MEETUP_KEY):
         url = ZWIFT_EVENT_URL.format(event_id)
         description = f"{description}\n\n{url}".strip() if description else url
     return CalendarEvent(

@@ -19,6 +19,8 @@ events = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(events)
 
 DEFAULT_EVENT_DURATION = events.DEFAULT_EVENT_DURATION
+MEETUP_KEY = events.MEETUP_KEY
+accepted_meetups = events.accepted_meetups
 event_duration = events.event_duration
 event_start = events.event_start
 event_summary = events.event_summary
@@ -38,6 +40,21 @@ PUBLIC_EVENT = {
         {"id": 1, "subgroupLabel": "B", "eventSubgroupStart": "2026-12-17T22:50:00.000+0000",
          "durationInSeconds": 1800, "signedUp": False, "registered": False},
     ],
+}
+
+
+# Field names and formats as returned by /api/private_event/feed.
+MEETUP = {
+    "id": 5867573,
+    "name": "Sprinter's Playground",
+    "eventStart": "2026-12-18T07:00:00Z",
+    "durationInSeconds": 3600,
+    "distanceInMeters": 0.0,
+    "sport": "CYCLING",
+    "inviteStatus": "ACCEPTED",
+    "organizerFirstName": "Richard ",
+    "organizerLastName": "Schomberg (CureP)",
+    "eventSubgroupId": 7575565,
 }
 
 
@@ -116,6 +133,47 @@ def test_merge_events():
 
     # Output is ordered by id so the calendar is stable between polls.
     assert [e["id"] for e in merge_events([{"id": 3}, {"id": 1}, {"id": 2}], [])] == [1, 2, 3]
+
+
+def test_accepted_meetups():
+    normalised = accepted_meetups([MEETUP])
+    assert len(normalised) == 1
+    meetup = normalised[0]
+    assert meetup["id"] == MEETUP["id"]
+    assert meetup["name"] == "Sprinter's Playground"
+    assert meetup[MEETUP_KEY] is True
+    # The trailing space on the real first name must not leak into the credit.
+    assert meetup["shortDescription"] == "Meetup organised by Richard Schomberg (CureP)"
+
+    # A meetup normalises onto the keys the calendar already reads.
+    assert parse_zwift_time(meetup["eventStart"]) == datetime(
+        2026, 12, 18, 7, 0, tzinfo=timezone.utc
+    )
+    assert event_start(meetup) is not None
+    assert event_duration(meetup) == timedelta(seconds=3600)
+    assert event_summary(meetup) == "Sprinter's Playground"
+
+    # Only accepted invitations count.
+    for status in ("PENDING", "REJECTED", "", None):
+        assert accepted_meetups([{**MEETUP, "inviteStatus": status}]) == []
+    # ...case-insensitively, since the field is free-form on the wire.
+    assert len(accepted_meetups([{**MEETUP, "inviteStatus": "accepted"}])) == 1
+
+    # Malformed entries are skipped rather than raising.
+    assert accepted_meetups(None) == []
+    assert accepted_meetups([None, "x", {}, {"id": None}]) == []
+    # A meetup with no organiser named still gets a usable description.
+    bare = accepted_meetups([{"id": 1, "inviteStatus": "ACCEPTED"}])[0]
+    assert bare["shortDescription"] == "Zwift meetup"
+    assert bare["name"] == "Zwift meetup"
+
+
+def test_meetups_merge_without_a_signup_flag():
+    """Meetups carry no eventSubgroups, so they must not need a sign-up to qualify."""
+    meetups = accepted_meetups([MEETUP])
+    assert signed_up_subgroup(meetups[0]) is None
+    merged = merge_events(meetups, [PUBLIC_EVENT])
+    assert [e["id"] for e in merged] == [MEETUP["id"]]
 
 
 if __name__ == "__main__":

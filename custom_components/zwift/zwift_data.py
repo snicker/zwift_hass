@@ -14,13 +14,14 @@ from .const import (
     _LOGGER,
     DOMAIN,
     EVENT_ZWIFT_RIDE_ON,
+    EVENTS_MEETUP_PATH,
     EVENTS_PERSONAL_PATH,
     EVENTS_PUBLIC_PATH,
     POWER_ZONES,
     POWER_ZONE_NEUROMUSCULAR,
     ZWIFT_WORLDS,
 )
-from .events import merge_events
+from .events import accepted_meetups, merge_events
 
 
 class ZwiftPlayerData:
@@ -285,7 +286,7 @@ class ZwiftData:
         return self._client.get_profile().profile
 
     async def update_events(self):
-        """Fetch the authenticated rider's upcoming events."""
+        """Fetch the authenticated rider's upcoming events and meetups."""
         if not self._client:
             return []
         return await self.hass.async_add_executor_job(self._get_upcoming_events)
@@ -293,8 +294,12 @@ class ZwiftData:
     def _get_upcoming_events(self):
         """Fetch and merge the personal and public upcoming event feeds."""
         request = ZwiftRequest(self._client.auth_token.get_access_token)
+        # Accepted meetups join the personal feed: both are events the rider is
+        # already committed to, so neither needs a sign-up flag to qualify.
+        personal = self._fetch_events(request, EVENTS_PERSONAL_PATH)
+        personal += accepted_meetups(self._fetch_events(request, EVENTS_MEETUP_PATH))
         return merge_events(
-            self._fetch_events(request, EVENTS_PERSONAL_PATH),
+            personal,
             self._fetch_events(request, EVENTS_PUBLIC_PATH),
         )
 

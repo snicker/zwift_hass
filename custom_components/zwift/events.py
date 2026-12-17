@@ -10,6 +10,13 @@ from datetime import datetime, timedelta
 # entry still needs an end, so assume an hour for those.
 DEFAULT_EVENT_DURATION = timedelta(hours=1)
 
+# Meetups report the rider's own position through inviteStatus rather than the
+# subgroup sign-up flags used by public events.
+MEETUP_ACCEPTED = "ACCEPTED"
+
+# Marks a normalised meetup, which has no event page to link to.
+MEETUP_KEY = "zwift_meetup"
+
 
 def parse_zwift_time(value):
     """Parse a Zwift timestamp such as '2026-12-17T22:45:00.000+0000'.
@@ -90,3 +97,40 @@ def merge_events(personal, public):
         elif signed_up_subgroup(event):
             merged[event["id"]] = event
     return [merged[key] for key in sorted(merged)]
+
+
+def accepted_meetups(feed):
+    """Return the meetups the rider has accepted, shaped like event payloads.
+
+    Meetups come from a separate feed and carry no eventSubgroups, so they are
+    normalised onto the same keys the calendar reads rather than special-cased
+    further down.
+    """
+    meetups = []
+    for meetup in feed or []:
+        if not isinstance(meetup, dict) or meetup.get("id") is None:
+            continue
+        if str(meetup.get("inviteStatus") or "").upper() != MEETUP_ACCEPTED:
+            continue
+        organizer = " ".join(
+            part.strip()
+            for part in (
+                meetup.get("organizerFirstName") or "",
+                meetup.get("organizerLastName") or "",
+            )
+            if part.strip()
+        )
+        meetups.append(
+            {
+                "id": meetup["id"],
+                "name": meetup.get("name") or "Zwift meetup",
+                "eventStart": meetup.get("eventStart"),
+                "durationInSeconds": meetup.get("durationInSeconds") or 0,
+                "sport": meetup.get("sport"),
+                "shortDescription": (
+                    f"Meetup organised by {organizer}" if organizer else "Zwift meetup"
+                ),
+                MEETUP_KEY: True,
+            }
+        )
+    return meetups

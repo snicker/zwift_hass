@@ -39,8 +39,8 @@ Upcoming Events calendar
 ---
 
 Your own device carries an **Upcoming Events** calendar entity holding the Zwift events you have
-signed up for, so they show up in the Calendar panel and in `calendar.get_events` automations —
-for example, to warm the trainer up before a race.
+signed up for and the meetups you have accepted, so they show up in the Calendar panel and in
+`calendar.get_events` automations — for example, to warm the trainer up before a race.
 
 Zwift serves event listings from two endpoints, a personal feed (`/api/events/upcoming`) and the
 public one (`/api/public/events/upcoming`), and which of them reports a given rider's entries is
@@ -48,13 +48,20 @@ not consistent. Both are read and merged: an event is yours if the personal feed
 any of its subgroups reports `signedUp`/`registered`. If one feed is unavailable for your account
 the other is still used.
 
-Two things worth knowing:
+Meetups (private events) come from a third endpoint, `/api/private_event/feed`, and appear in
+neither feed above, so they are fetched separately. A meetup reports your own position through
+`inviteStatus` rather than subgroup sign-up flags, and only `ACCEPTED` invitations are listed —
+a pending invitation is not yet something you have committed to.
+
+Three things worth knowing:
 
 * Sign-up state lives on the event *subgroups* (the category pens), not the event, so the calendar
   entry is titled with your category, as in `WTRL Team Time Trial - Zone29 (A)`.
 * Most Zwift events are distance-based and report `durationInSeconds: 0` (163 of 200 in a sample of
   the live public feed). Those entries are given a nominal one-hour duration, because a calendar
   entry needs an end time. The start time is always the real one.
+* Meetups are private, so their entries carry the organiser's name as the description rather than a
+  link to an event page, which does not exist for them.
 
 Events are polled every 15 minutes, independently of the per-player telemetry interval.
 
