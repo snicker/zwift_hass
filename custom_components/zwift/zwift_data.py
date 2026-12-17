@@ -14,14 +14,20 @@ from .const import (
     _LOGGER,
     DOMAIN,
     EVENT_ZWIFT_RIDE_ON,
+    EVENTS_DETAIL_PATH,
     EVENTS_MEETUP_PATH,
     EVENTS_PERSONAL_PATH,
-    EVENTS_PUBLIC_PATH,
+    MAX_EVENT_DETAILS,
     POWER_ZONES,
     POWER_ZONE_NEUROMUSCULAR,
     ZWIFT_WORLDS,
 )
-from .events import accepted_meetups, merge_events
+from .events import (
+    SUBGROUP_KEY,
+    accepted_meetups,
+    dedupe_by_id,
+    personal_entries,
+)
 
 
 class ZwiftPlayerData:
@@ -292,23 +298,29 @@ class ZwiftData:
         return await self.hass.async_add_executor_job(self._get_upcoming_events)
 
     def _get_upcoming_events(self):
-        """Fetch and merge the personal and public upcoming event feeds."""
+        """Fetch the rider's event sign-ups and accepted meetups."""
         request = ZwiftRequest(self._client.auth_token.get_access_token)
-        # Accepted meetups join the personal feed: both are events the rider is
-        # already committed to, so neither needs a sign-up flag to qualify.
-        personal = self._fetch_events(request, EVENTS_PERSONAL_PATH)
-        personal += accepted_meetups(self._fetch_events(request, EVENTS_MEETUP_PATH))
-        return merge_events(
-            personal,
-            self._fetch_events(request, EVENTS_PUBLIC_PATH),
-        )
+        events = []
+        entries = personal_entries(self._fetch_events(request, EVENTS_PERSONAL_PATH))
+        for event_id, subgroup_id, fallback in entries[:MAX_EVENT_DETAILS]:
+            # The personal feed carries only a name and a start, so expand each
+            # sign-up through the detail endpoint, which also reports the rider's
+            # own subgroup. A failed lookup keeps the reduced entry rather than
+            # losing the event.
+            detail = self._fetch_event(request, EVENTS_DETAIL_PATH.format(event_id))
+            event = detail if detail is not None else fallback
+            if subgroup_id is not None:
+                event = {**event, SUBGROUP_KEY: subgroup_id}
+            events.append(event)
+        events += accepted_meetups(self._fetch_events(request, EVENTS_MEETUP_PATH))
+        return dedupe_by_id(events)
 
     @staticmethod
     def _fetch_events(request, path):
         """GET one event feed, treating a failure as empty rather than fatal.
 
-        Either feed may be unavailable for a given account, and losing one is
-        not a reason to drop the other.
+        A feed may be unavailable for a given account, and losing one is not a
+        reason to drop the others.
         """
         try:
             payload = request.json(path)
@@ -316,6 +328,18 @@ class ZwiftData:
             _LOGGER.debug("Zwift event feed %s unavailable: %s", path, error)
             return []
         return payload if isinstance(payload, list) else []
+
+    @staticmethod
+    def _fetch_event(request, path):
+        """GET one event's detail, or None if it cannot be read."""
+        try:
+            payload = request.json(path)
+        except (RequestException, ValueError) as error:
+            _LOGGER.debug("Zwift event %s unavailable: %s", path, error)
+            return None
+        if isinstance(payload, dict) and payload.get("id") is not None:
+            return payload
+        return None
 
     async def update_player(self, player_id):
         """Update a single player (connects world internally)."""

@@ -42,28 +42,35 @@ Your own device carries an **Upcoming Events** calendar entity holding the Zwift
 signed up for and the meetups you have accepted, so they show up in the Calendar panel and in
 `calendar.get_events` automations — for example, to warm the trainer up before a race.
 
-Zwift serves event listings from two endpoints, a personal feed (`/api/events/upcoming`) and the
-public one (`/api/public/events/upcoming`), and which of them reports a given rider's entries is
-not consistent. Both are read and merged: an event is yours if the personal feed returns it, or if
-any of its subgroups reports `signedUp`/`registered`. If one feed is unavailable for your account
-the other is still used.
+Three endpoints are involved:
 
-Meetups (private events) come from a third endpoint, `/api/private_event/feed`, and appear in
-neither feed above, so they are fetched separately. A meetup reports your own position through
-`inviteStatus` rather than subgroup sign-up flags, and only `ACCEPTED` invitations are listed —
-a pending invitation is not yet something you have committed to.
+| Endpoint | Carries |
+|----------|---------|
+| `/api/events/upcoming` | your event sign-ups, in a reduced shape |
+| `/api/events/{id}` | the full event, including *your* subgroup |
+| `/api/private_event/feed` | meetups, with your `inviteStatus` |
 
-Three things worth knowing:
+Each sign-up from the first is expanded through the second, which is personalised: it reports which
+category pen you entered and when that pen starts. `/api/public/events/upcoming` is deliberately not
+used — it is the global calendar and never reports sign-up state, even for an event you have
+entered. Meetups come from the third, and only `ACCEPTED` invitations are listed, since a pending
+invitation is not yet something you have committed to.
 
-* Sign-up state lives on the event *subgroups* (the category pens), not the event, so the calendar
-  entry is titled with your category, as in `WTRL Team Time Trial - Zone29 (A)`.
-* Most Zwift events are distance-based and report `durationInSeconds: 0` (163 of 200 in a sample of
-  the live public feed). Those entries are given a nominal one-hour duration, because a calendar
-  entry needs an end time. The start time is always the real one.
+Four things worth knowing:
+
+* Your start time is your pen's, not the event's. A Tiny Race starting at 10:00 with you in pen C
+  shows as 10:04, which is when you actually roll out.
+* Entries are titled with your category, as in `Tiny Race (1 of 4) by Zwift Insider (C)`.
+* Most Zwift events are distance-based and report `durationInSeconds: 0` — all four Tiny Races in a
+  live sample do. Those entries are given a nominal one-hour duration, because a calendar entry
+  needs an end time. The start time is always the real one.
 * Meetups are private, so their entries carry the organiser's name as the description rather than a
   link to an event page, which does not exist for them.
+* Event descriptions are trimmed to 500 characters with the event link appended, since some run to
+  well over a kilobyte of race notes and the entry ends up in a state attribute.
 
-Events are polled every 15 minutes, independently of the per-player telemetry interval.
+Events are polled every 15 minutes, independently of the per-player telemetry interval, and cost one
+request per sign-up plus two for the feeds.
 
 The following **sensor entities** are created per player:
 

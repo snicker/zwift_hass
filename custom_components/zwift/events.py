@@ -2,6 +2,14 @@
 
 Kept free of Home Assistant imports so the logic can be exercised directly;
 see tests/test_events.py.
+
+Three shapes arrive from Zwift and are normalised here onto one set of keys:
+
+* the personal sign-up feed, which uses eventId/eventName/eventStarts
+* the event detail endpoint, which uses id/name/eventStart and carries the
+  rider's own subgroup
+* the meetup feed, which has no subgroups at all and reports the rider's
+  position through inviteStatus
 """
 
 from datetime import datetime, timedelta
@@ -11,15 +19,23 @@ from datetime import datetime, timedelta
 DEFAULT_EVENT_DURATION = timedelta(hours=1)
 
 # Meetups report the rider's own position through inviteStatus rather than the
-# subgroup sign-up flags used by public events.
+# subgroup sign-up flags used by event detail.
 MEETUP_ACCEPTED = "ACCEPTED"
 
 # Marks a normalised meetup, which has no event page to link to.
 MEETUP_KEY = "zwift_meetup"
 
+# Event descriptions run to well over a kilobyte of race notes, and a state
+# attribute is written to the recorder, so keep the calendar entry readable.
+MAX_DESCRIPTION = 500
+
+# Carries the subgroup the rider signed up for, taken from the personal feed, so
+# the right category pen is used even if the detail payload's flags disagree.
+SUBGROUP_KEY = "zwift_subgroup_id"
+
 
 def parse_zwift_time(value):
-    """Parse a Zwift timestamp such as '2026-12-17T22:45:00.000+0000'.
+    """Parse a Zwift timestamp such as '2026-12-19T10:00:00.000+0000'.
 
     fromisoformat covers Zwift's offsets (both '+0000' and 'Z') on every Python
     Home Assistant supports, so no strptime fallback is needed — and avoiding
@@ -34,13 +50,47 @@ def parse_zwift_time(value):
         return None
 
 
+def personal_entries(feed):
+    """Return the rider's sign-ups from /api/events/upcoming.
+
+    Yields (event_id, subgroup_id, fallback) per entry. The fallback is a
+    minimal event usable on its own, so a failed detail lookup still leaves a
+    calendar entry with the right name and start time.
+    """
+    entries = []
+    for entry in feed or []:
+        if not isinstance(entry, dict) or entry.get("eventId") is None:
+            continue
+        entries.append(
+            (
+                entry["eventId"],
+                entry.get("eventSubgroupId"),
+                {
+                    "id": entry["eventId"],
+                    "name": entry.get("eventName") or "Zwift event",
+                    # Note the plural: this feed's key is eventStarts.
+                    "eventStart": entry.get("eventStarts"),
+                    "durationInSeconds": 0,
+                },
+            )
+        )
+    return entries
+
+
 def signed_up_subgroup(event):
     """Return the subgroup the rider has entered, or None.
 
     Zwift reports sign-up state per subgroup (the category pens), not on the
-    event itself.
+    event itself. The subgroup named by the personal feed wins; otherwise fall
+    back to whichever subgroup reports a sign-up.
     """
-    for subgroup in event.get("eventSubgroups") or []:
+    subgroups = event.get("eventSubgroups") or []
+    wanted = event.get(SUBGROUP_KEY)
+    if wanted is not None:
+        for subgroup in subgroups:
+            if subgroup.get("id") == wanted:
+                return subgroup
+    for subgroup in subgroups:
         if subgroup.get("signedUp") or subgroup.get("registered"):
             return subgroup
     return None
@@ -74,29 +124,14 @@ def event_summary(event, subgroup=None):
     return name
 
 
-def merge_events(personal, public):
-    """Merge the personal and public upcoming feeds into the rider's events.
-
-    Zwift exposes two endpoints and which of them carries a rider's entries is
-    not consistent, so treat an event as the rider's if it appears in the
-    personal feed or any of its subgroups reports a sign-up.
-    """
-    merged = {}
-    for event in personal or []:
-        if isinstance(event, dict) and event.get("id") is not None:
-            merged[event["id"]] = event
-    for event in public or []:
-        if not isinstance(event, dict) or event.get("id") is None:
-            continue
-        if event["id"] in merged:
-            # The public feed carries the richer payload, but never drop a
-            # subgroup sign-up the personal feed already told us about.
-            if signed_up_subgroup(merged[event["id"]]) and not signed_up_subgroup(event):
-                continue
-            merged[event["id"]] = event
-        elif signed_up_subgroup(event):
-            merged[event["id"]] = event
-    return [merged[key] for key in sorted(merged)]
+def event_description(event, url=None):
+    """Return a trimmed description, with the event page appended when there is one."""
+    text = (event.get("shortDescription") or event.get("description") or "").strip()
+    if len(text) > MAX_DESCRIPTION:
+        text = text[:MAX_DESCRIPTION].rstrip() + "..."
+    if url:
+        return f"{text}\n\n{url}" if text else url
+    return text
 
 
 def accepted_meetups(feed):
@@ -134,3 +169,15 @@ def accepted_meetups(feed):
             }
         )
     return meetups
+
+
+def dedupe_by_id(events):
+    """Drop duplicate and unidentifiable events, ordered by id.
+
+    A stable order keeps the calendar from reshuffling between polls.
+    """
+    merged = {}
+    for event in events or []:
+        if isinstance(event, dict) and event.get("id") is not None:
+            merged.setdefault(event["id"], event)
+    return [merged[key] for key in sorted(merged)]
